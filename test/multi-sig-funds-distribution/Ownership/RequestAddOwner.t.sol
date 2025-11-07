@@ -1,0 +1,163 @@
+//SPDX-License-Identifier: MIT
+
+pragma solidity ^0.8.19;
+
+import {Test} from "forge-std/Test.sol";
+import {MultiSigWallet} from "../../../src/multi-sig-funds-distribution/MultiSigWallet.sol";
+
+contract RequestAddOwner is Test {
+    //////////////////////////////
+    /////     Variables     /////
+    ////////////////////////////
+    MultiSigWallet multiSigWallet;
+    address[] ownersList;
+    address[] public s_sampleOwnersList;
+
+    uint256 constant AMOUNT = 1 ether;
+    uint256 constant DOUBLE_AMOUNT = 2 ether;
+    uint256 constant RANDOM_TRANSACTION_INDEX = 1000;
+    
+    address owner1;
+    address owner2;
+    address owner3;
+    address owner4;
+    address owner5;
+    address owner6;
+    address owner7;
+    address owner8;
+    address user1;
+    address user2;
+    address user3;
+
+
+
+    ////////////////////////////////
+    /////     SetUp Tests     /////
+    //////////////////////////////
+    function setUp() public {
+        owner1 = makeAddr("owner1");
+        owner2 = makeAddr("owner2");
+        owner3 = makeAddr("owner3");
+        owner4 = makeAddr("owner4");
+        owner5 = makeAddr("owner5");
+        owner6 = makeAddr("owner6");
+        owner7 = makeAddr("owner7");
+        owner8 = makeAddr("owner8");
+
+        user1 = makeAddr("user1");
+        user2 = makeAddr("user2");
+        user3 = makeAddr("user3");
+
+        vm.deal(owner1, 10 ether);
+        vm.deal(owner2, 10 ether);
+        vm.deal(owner3, 10 ether);
+        vm.deal(owner4, 10 ether);
+        vm.deal(owner5, 10 ether);
+        vm.deal(user1, 10 ether);
+
+        ownersList = [owner1, owner2, owner3, owner4, owner5];
+        multiSigWallet = new MultiSigWallet(ownersList);
+    }
+
+
+
+    ////////////////////////////////////////////
+    /////     Request Add Owner Tests     /////
+    //////////////////////////////////////////
+    function testRequestAddOwner() public {
+        vm.prank(owner1);
+        multiSigWallet.requestAddOwner(owner6);
+
+        uint256 addRequestIndex = multiSigWallet.s_addOwnerRequestIndex();
+        MultiSigWallet.OwnersRequests memory s_requestAddOwners = multiSigWallet.getAddOwnerRequest(addRequestIndex);
+
+        assertEq(s_requestAddOwners.user, owner6);
+        assertEq(s_requestAddOwners.requestIndex, addRequestIndex);
+    }
+
+
+    function testEmitRequestAddOwner() public {
+        uint256 addRequestIndex = multiSigWallet.s_addOwnerRequestIndex();
+
+        vm.prank(owner1);
+        vm.expectEmit(true, true, false, true);
+        emit MultiSigWallet.requestedAddOwners(owner7, addRequestIndex);
+        multiSigWallet.requestAddOwner(owner7);
+    }
+
+
+    function testRequestAddMultipleOwners() public {
+        vm.prank(owner1);
+        multiSigWallet.requestAddOwner(owner7);
+        uint256 addRequestIndex1 = multiSigWallet.s_addOwnerRequestIndex();
+        MultiSigWallet.OwnersRequests memory s_requestAddOwner1 = multiSigWallet.getAddOwnerRequest(addRequestIndex1);
+
+        vm.prank(owner1);
+        multiSigWallet.requestAddOwner(owner6);
+        uint256 addRequestIndex2 = multiSigWallet.s_addOwnerRequestIndex();
+        MultiSigWallet.OwnersRequests memory s_requestAddOwner2 = multiSigWallet.getAddOwnerRequest(addRequestIndex2);
+
+        assertEq(s_requestAddOwner1.user, owner7);
+        assertEq(s_requestAddOwner2.user, owner6);
+        assertEq(s_requestAddOwner1.requestIndex, addRequestIndex1);
+        assertEq(s_requestAddOwner2.requestIndex, addRequestIndex2);
+    }
+
+
+    function testRevertAddRequestIfOwnersWouldBeMoreThanSeven() public {
+        //Adding owner6 makes the owners to be 6 in total.
+        vm.prank(owner1);
+        multiSigWallet.requestAddOwner(owner6);
+        uint256 addRequestIndex1 = multiSigWallet.s_addOwnerRequestIndex();
+
+        for (uint256 i = 0; i < ownersList.length; i++) {
+            vm.prank(ownersList[i]);
+            multiSigWallet.approveAddOwner(addRequestIndex1);
+        }
+        vm.prank(owner1);
+        multiSigWallet.addOwner(addRequestIndex1);
+
+
+        //Adding owner7 makes the owners to be 7 in total.
+        vm.prank(owner1);
+        multiSigWallet.requestAddOwner(owner7);
+        uint256 addRequestIndex2 = multiSigWallet.s_addOwnerRequestIndex();
+
+
+        for (uint256 i = 0; i < ownersList.length; i++) {
+            vm.prank(ownersList[i]);
+            multiSigWallet.approveAddOwner(addRequestIndex2);
+        }
+        vm.prank(owner1);
+        multiSigWallet.addOwner(addRequestIndex2);
+
+        //Requests to add owner8 would make the owners to be 8 in total but should revert.
+        vm.prank(owner1);
+        vm.expectRevert(MultiSigWallet.OwnersAreComplete.selector);
+        multiSigWallet.requestAddOwner(owner8);
+    }  
+
+
+    function testRevertAddRequestIfNonOwnerTriesToAddOwner() public {
+        vm.prank(user1);
+        vm.expectRevert(MultiSigWallet.MustBeOwner.selector);
+        multiSigWallet.requestAddOwner(owner6);
+    }
+
+
+    function testRevertAddRequestIfUserIsAlreadyAnOwner() public {
+        vm.prank(owner1);
+        vm.expectRevert(MultiSigWallet.ThisUserIsAlreadyAnOwner.selector);
+        multiSigWallet.requestAddOwner(owner2);
+    }
+
+
+    function testRevertIfAddRequestHasAlreadyBeenSent() public {
+        vm.prank(owner1);
+        multiSigWallet.requestAddOwner(owner6);
+
+        vm.prank(owner1);
+        vm.expectRevert(MultiSigWallet.RequestHasAlreadyBeenSent.selector);
+        multiSigWallet.requestAddOwner(owner6);
+    }
+}
